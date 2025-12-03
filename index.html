@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>E-Commerce Demo - Fakeha Amreen</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="stylesheet" href="style.css" />
+  <!-- React + Babel -->
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    /* ---------- Utilities ---------- */
+    const LS = {
+      get: (k, fallback) => {
+        try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; }
+        catch { return fallback; }
+      },
+      set: (k, v) => localStorage.setItem(k, JSON.stringify(v)),
+    };
+
+    /* ---------- Initial demo products ---------- */
+const DEFAULT_PRODUCTS = [
+  {
+    id: "p1",
+    title: "Classic White T-Shirt",
+    price: 399,
+    image: "white-shirt.jpg",
+    desc: "Comfortable pure cotton white t-shirt.",
+    stock: 20,
+    category: "Clothing"
+  },
+  {
+    id: "p2",
+    title: "Yellow Skirt",
+    price: 799,
+    image: "yellow-skirt.jpg",
+    desc: "Bright yellow skirt with a soft flowy fabric.",
+    stock: 15,
+    category: "Clothing"
+  },
+  {
+    id: "p3",
+    title: "Sunflower Crochet Sweater",
+    price: 1299,
+    image: "sweater.jpg",
+    desc: "Handmade sunflower crochet sweater, warm and cozy.",
+    stock: 8,
+    category: "Clothing"
+  },
+  {
+    id: "p4",
+    title: "Brown Hijab",
+    price: 299,
+    image: "brown-hijab.jpg",
+    desc: "Soft breathable brown hijab made from premium chiffon.",
+    stock: 30,
+    category: "Accessories"
+  }
+];
+
+
+    /* ---------- App: manages auth, products, cart, orders ---------- */
+    function App() {
+      // auth: { user:{name,email,isAdmin}, token } stored in localStorage('ec_auth')
+      const [auth, setAuth] = useState(LS.get('ec_auth', null));
+      const [products, setProducts] = useState(LS.get('ec_products', DEFAULT_PRODUCTS));
+      const [cart, setCart] = useState(LS.get('ec_cart', []));
+      const [orders, setOrders] = useState(LS.get('ec_orders', []));
+      const [route, setRoute] = useState(location.hash.replace('#','') || 'home');
+      const [search, setSearch] = useState('');
+
+      useEffect(() => { LS.set('ec_products', products); }, [products]);
+      useEffect(() => { LS.set('ec_cart', cart); }, [cart]);
+      useEffect(() => { LS.set('ec_orders', orders); }, [orders]);
+      useEffect(() => { LS.set('ec_auth', auth); }, [auth]);
+      useEffect(() => {
+        const onHash = () => setRoute(location.hash.replace('#','') || 'home');
+        window.addEventListener('hashchange', onHash);
+        return () => window.removeEventListener('hashchange', onHash);
+      }, []);
+
+      // Auth helpers
+      const register = (name, email, password, makeAdmin=false) => {
+        // Very simple "user store" inside localStorage
+        const users = LS.get('ec_users', []);
+        if (users.find(u => u.email === email)) return { ok:false, message: 'Email already registered' };
+        const user = { id: 'u' + Date.now(), name, email, password, isAdmin: !!makeAdmin };
+        users.push(user);
+        LS.set('ec_users', users);
+        // auto login
+        const token = 'fake-jwt-' + Date.now();
+        setAuth({ user:{ id: user.id, name:user.name, email:user.email, isAdmin:user.isAdmin }, token });
+        return { ok:true };
+      };
+
+      const login = (email, password) => {
+        const users = LS.get('ec_users', []);
+        const user = users.find(u => u.email === email && u.password === password);
+        if (!user) return { ok:false, message: 'Invalid credentials' };
+        const token = 'fake-jwt-' + Date.now();
+        setAuth({ user:{ id: user.id, name:user.name, email:user.email, isAdmin:user.isAdmin }, token });
+        return { ok:true };
+      };
+
+      const logout = () => setAuth(null);
+
+      // Cart helpers
+      const addToCart = (productId, qty = 1) => {
+        const p = products.find(x => x.id === productId);
+        if (!p) return;
+        setCart(prev => {
+          const found = prev.find(i => i.id === productId);
+          if (found) return prev.map(i => i.id===productId ? {...i, qty: Math.min(i.qty+qty, p.stock)} : i);
+          return [{ id: productId, title: p.title, price: p.price, qty: Math.min(qty, p.stock) }, ...prev];
+        });
+        location.hash = 'cart';
+      };
+
+      const updateQty = (productId, qty) => {
+        setCart(prev => prev.map(i => i.id===productId ? {...i, qty: Math.max(1, qty)} : i));
+      };
+
+      const removeFromCart = (productId) => setCart(prev => prev.filter(i => i.id !== productId));
+
+      // Orders
+      const placeOrder = (shipping) => {
+        if (!auth) { alert('Please login to place order'); location.hash = 'login'; return; }
+        if (cart.length === 0) { alert('Cart empty'); return; }
+        const total = cart.reduce((s,i) => s + i.price * i.qty, 0);
+        const order = { id: 'o'+Date.now(), userId: auth.user.id, items: cart, shipping, total, createdAt: new Date().toISOString(), status: 'Placed' };
+        setOrders(prev => [order, ...prev]);
+        setCart([]);
+        location.hash = 'orders';
+        alert('Order placed successfully (demo)');
+      };
+
+      // Admin product control
+      const addProduct = (prod) => { setProducts(prev => [{...prod, id:'p'+Date.now()}, ...prev]); };
+      const updateProduct = (id, updates) => setProducts(prev => prev.map(p => p.id===id ? {...p, ...updates} : p));
+      const deleteProduct = (id) => setProducts(prev => prev.filter(p => p.id !== id));
+
+      // Simple filtered products
+      const filtered = products.filter(p =>
+        p.title.toLowerCase().includes(search.toLowerCase()) ||
+        p.category.toLowerCase().includes(search.toLowerCase())
+      );
+
+      return (
+        <div className="site">
+          <Header auth={auth} onLogout={logout} cartCount={cart.reduce((s,i)=>s+i.qty,0)} setSearch={setSearch} />
+          <main className="container">
+            <div className="grid">
+              <div className="maincol">
+                {route === 'home' && <Home products={filtered} onAdd={addToCart} />}
+                {route.startsWith('product:') && (
+                  <ProductDetail id={route.split(':')[1]} product={products.find(p=>p.id===route.split(':')[1])} onAdd={addToCart} />
+                )}
+                {route === 'cart' && <Cart cart={cart} onRemove={removeFromCart} onUpdate={updateQty} onCheckout={(addr)=>placeOrder(addr)} />}
+                {route === 'login' && <Auth onLogin={login} onRegister={register} />}
+                {route === 'orders' && <Orders orders={orders} auth={auth} />}
+                {route === 'admin' && <AdminPanel auth={auth} products={products} addProduct={addProduct} updateProduct={updateProduct} deleteProduct={deleteProduct} />}
+                {route === 'about' && <About />}
+              </div>
+
+              <aside className="asidecol">
+                <QuickCart cart={cart} onRemove={removeFromCart} />
+                <small className="muted">Demo data stored in localStorage. Refresh keeps your state.</small>
+                <div style={{height:12}}/>
+                <div className="card">
+                  <h4>Instructor Notes</h4>
+                  <p className="muted">Explain: React frontend with simulated auth & localStorage persistence. Admin panel demonstrates CRUD on product list.</p>
+                </div>
+              </aside>
+            </div>
+          </main>
+
+          <Footer />
+        </div>
+      );
+    }
+
+    /* ---------- Header ---------- */
+    function Header({ auth, onLogout, cartCount, setSearch }) {
+      return (
+        <header className="header">
+          <div className="container header-inner">
+            <h2 className="logo">Fakeha's Shop</h2>
+
+            <div className="search">
+              <input placeholder="Search products or category..." onChange={(e)=>setSearch(e.target.value)} />
+            </div>
+
+            <nav className="nav">
+              <a href="#home">Home</a>
+              <a href="#about">About</a>
+              <a href="#cart">Cart ({cartCount})</a>
+              {auth ? (
+                <>
+                  <a href="#orders">Orders</a>
+                  {auth.user.isAdmin && <a href="#admin">Admin</a>}
+                  <button className="linkish" onClick={onLogout}>Logout</button>
+                </>
+              ) : (
+                <a href="#login">Login / Register</a>
+              )}
+            </nav>
+          </div>
+        </header>
+      );
+    }
+
+    /* ---------- Home / ProductList ---------- */
+    function Home({ products, onAdd }) {
+      return (
+        <section>
+          <h3>Products</h3>
+          <div className="cards">
+            {products.length === 0 ? <p className="muted">No products found.</p> :
+              products.map(p => <ProductCard key={p.id} p={p} onAdd={()=>onAdd(p.id)} />)}
+          </div>
+        </section>
+      );
+    }
+
+    function ProductCard({ p, onAdd }) {
+      return (
+        <div className="product">
+          <div className="thumb">{p.image ? <img src={p.image} alt={p.title}/> : <div className="placeholder">No Image</div>}</div>
+          <div className="pmeta">
+            <h4><a href={"#product:" + p.id}>{p.title}</a></h4>
+            <p className="muted">{p.category}</p>
+            <p className="price">₹{p.price}</p>
+            <div className="actions">
+              <button onClick={onAdd}>Add to cart</button>
+              <a className="smalllink" href={"#product:" + p.id}>Details</a>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function ProductDetail({ id, product, onAdd }) {
+      if (!product) return <section><p>Product not found.</p></section>;
+      return (
+        <section>
+          <div className="product-detail">
+            <div className="thumb large">{product.image ? <img src={product.image} alt={product.title}/> : <div className="placeholder large">No Image</div>}</div>
+            <div>
+              <h3>{product.title}</h3>
+              <p className="muted">{product.category}</p>
+              <p>{product.desc}</p>
+              <p className="price">₹{product.price}</p>
+              <p><strong>In stock:</strong> {product.stock}</p>
+              <div style={{marginTop:12}}>
+                <button onClick={()=>onAdd(product.id)}>Add to cart</button>
+                <a className="smalllink" href="#home" style={{marginLeft:12}}>Back</a>
+              </div>
+            </div>
+          </div>
+        </section>
+      );
+    }
+
+    /* ---------- Cart ---------- */
+    function Cart({ cart, onRemove, onUpdate, onCheckout }) {
+      const [shipping, setShipping] = useState('');
+      const total = cart.reduce((s,i)=>s+i.price*i.qty,0);
+      return (
+        <section>
+          <h3>Your Cart</h3>
+          {cart.length===0 ? <p className="muted">Cart is empty.</p> : (
+            <div>
+              {cart.map(item => (
+                <div key={item.id} className="cartitem">
+                  <div>
+                    <strong>{item.title}</strong>
+                    <div className="muted">₹{item.price} × <input value={item.qty} onChange={(e)=>onUpdate(item.id, Number(e.target.value)||1)} style={{width:50}} /></div>
+                  </div>
+                  <div>
+                    <button className="danger" onClick={()=>onRemove(item.id)}>Remove</button>
+                  </div>
+                </div>
+              ))}
+              <div className="card" style={{marginTop:12}}>
+                <p><strong>Total:</strong> ₹{total}</p>
+                <label>Shipping Address</label>
+                <input value={shipping} onChange={(e)=>setShipping(e.target.value)} placeholder="Full address"/>
+                <div style={{marginTop:8}}>
+                  <button onClick={()=>onCheckout(shipping)}>Place Order</button>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+      );
+    }
+
+    /* ---------- QuickCart (aside) ---------- */
+    function QuickCart({ cart, onRemove }) {
+      if (cart.length===0) return <div className="card"><h4>Cart</h4><p className="muted">Empty</p></div>;
+      return (
+        <div className="card">
+          <h4>Cart Preview</h4>
+          {cart.map(i => <div key={i.id} className="mini"><span>{i.title}</span> <span>₹{i.price} × {i.qty}</span> <button className="xs" onClick={()=>onRemove(i.id)}>x</button></div>)}
+        </div>
+      );
+    }
+
+    /* ---------- Auth (Login/Register) ---------- */
+    function Auth({ onLogin, onRegister }) {
+      const [mode, setMode] = useState('login');
+      const [name, setName] = useState('');
+      const [email, setEmail] = useState('');
+      const [pass, setPass] = useState('');
+      const [adminFlag, setAdminFlag] = useState(false);
+
+      const doRegister = () => {
+        const res = onRegister(name, email, pass, adminFlag);
+        if (!res.ok) alert(res.message || 'Registration failed');
+        else { location.hash = 'home'; }
+      };
+      const doLogin = () => {
+        const res = onLogin(email, pass);
+        if (!res.ok) alert(res.message || 'Login failed');
+        else location.hash = 'home';
+      };
+
+      return (
+        <section>
+          <h3>{mode === 'login' ? 'Login' : 'Register'}</h3>
+          {mode === 'register' && (
+            <label>Name<input value={name} onChange={e=>setName(e.target.value)} /></label>
+          )}
+          <label>Email<input value={email} onChange={e=>setEmail(e.target.value)} /></label>
+          <label>Password<input type="password" value={pass} onChange={e=>setPass(e.target.value)} /></label>
+          {mode === 'register' && <label><input type="checkbox" checked={adminFlag} onChange={e=>setAdminFlag(e.target.checked)} /> Create as Admin (demo)</label>}
+          <div style={{marginTop:8}}>
+            {mode === 'login' ? <button onClick={doLogin}>Login</button> : <button onClick={doRegister}>Register</button>}
+            <button className="linkish" onClick={()=> setMode(mode==='login'?'register':'login') } style={{marginLeft:8}}>{mode==='login'?'Create account':'Have an account?'}</button>
+          </div>
+        </section>
+      );
+    }
+
+    /* ---------- Orders ---------- */
+    function Orders({ orders, auth }) {
+      if (!auth) return <section><p>Please login to view your orders.</p></section>;
+      const mine = orders.filter(o => o.userId === auth.user.id);
+      return (
+        <section>
+          <h3>Your Orders</h3>
+          {mine.length===0 ? <p className="muted">No orders yet.</p> : mine.map(o => (
+            <div key={o.id} className="card">
+              <p><strong>Order ID:</strong> {o.id}</p>
+              <p><strong>Placed:</strong> {new Date(o.createdAt).toLocaleString()}</p>
+              <p><strong>Total:</strong> ₹{o.total}</p>
+              <p><strong>Status:</strong> {o.status}</p>
+            </div>
+          ))}
+        </section>
+      );
+    }
+
+    /* ---------- Admin Panel ---------- */
+    function AdminPanel({ auth, products, addProduct, updateProduct, deleteProduct }) {
+      if (!auth?.user?.isAdmin) return <section><p>Admin access only.</p></section>;
+      return (
+        <section>
+          <h3>Admin Dashboard</h3>
+          <AddProductForm onAdd={addProduct} />
+          <h4 style={{marginTop:12}}>Manage Products</h4>
+          <div className="cards">
+            {products.map(p => (
+              <div key={p.id} className="card">
+                <h4>{p.title}</h4>
+                <p className="muted">₹{p.price} · {p.category}</p>
+                <p>{p.desc}</p>
+                <div style={{marginTop:8}}>
+                  <EditProductForm product={p} onSave={(u)=>updateProduct(p.id,u)} />
+                  <button className="danger" style={{marginLeft:8}} onClick={()=>deleteProduct(p.id)}>Delete</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      );
+    }
+
+    function AddProductForm({ onAdd }) {
+      const [title, setTitle] = useState('');
+      const [price, setPrice] = useState('');
+      const [category, setCategory] = useState('');
+      const [desc, setDesc] = useState('');
+      const submit = () => {
+        if (!title || !price) return alert('Title and price required');
+        onAdd({ title, price: Number(price), category, desc, stock: 10 });
+        setTitle(''); setPrice(''); setCategory(''); setDesc('');
+      };
+      return (
+        <div className="card">
+          <h4>Add Product</h4>
+          <label>Title<input value={title} onChange={e=>setTitle(e.target.value)} /></label>
+          <label>Price<input value={price} onChange={e=>setPrice(e.target.value)} /></label>
+          <label>Category<input value={category} onChange={e=>setCategory(e.target.value)} /></label>
+          <label>Description<textarea value={desc} onChange={e=>setDesc(e.target.value)} /></label>
+          <div style={{marginTop:8}}><button onClick={submit}>Add Product</button></div>
+        </div>
+      );
+    }
+
+    function EditProductForm({ product, onSave }) {
+      const [open, setOpen] = useState(false);
+      const [title, setTitle] = useState(product.title);
+      const [price, setPrice] = useState(product.price);
+      const [category, setCategory] = useState(product.category);
+      const [desc, setDesc] = useState(product.desc);
+      const save = () => { onSave({ title, price: Number(price), category, desc }); setOpen(false); };
+      return (
+        <>
+          <button onClick={()=>setOpen(true)}>Edit</button>
+          {open && (
+            <div className="card" style={{marginTop:8}}>
+              <label>Title<input value={title} onChange={e=>setTitle(e.target.value)} /></label>
+              <label>Price<input value={price} onChange={e=>setPrice(e.target.value)} /></label>
+              <label>Category<input value={category} onChange={e=>setCategory(e.target.value)} /></label>
+              <label>Description<textarea value={desc} onChange={e=>setDesc(e.target.value)} /></label>
+              <div style={{marginTop:8}}>
+                <button onClick={save}>Save</button>
+                <button className="linkish" onClick={()=>setOpen(false)} style={{marginLeft:8}}>Cancel</button>
+              </div>
+            </div>
+          )}
+        </>
+      );
+    }
+
+    function About(){ return (<section><h3>About this demo</h3><p className="muted">This simple React demo simulates a full-stack e-commerce application. It is intended for demonstration and assignment submission — no real backend required.</p></section>);}
+
+    /* ---------- Footer ---------- */
+    function Footer(){ return (<footer className="footer"><div className="container"><p>© 2025 Fakeha Amreen · E-Commerce Demo (Client-side)</p></div></footer>); }
+
+    /* ---------- Product list small components ---------- */
+
+    /* Render the app into DOM */
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
